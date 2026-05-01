@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+out/
+build/
+.cache/
+*.log
+.env
+.DS_Store
+release/
+backend/node_modules/

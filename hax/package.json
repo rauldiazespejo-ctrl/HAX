@@ -1,0 +1,57 @@
+{
+  "name": "hax-ethical-hacking-suite",
+  "version": "1.0.0",
+  "description": "HAX — World-class Ethical Hacking Suite for macOS",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "package": "npm run build && electron-builder",
+    "backend:dev": "cd backend && node server.js",
+    "start": "concurrently \"npm run backend:dev\" \"npm run dev\""
+  },
+  "keywords": ["hacking", "ethical", "pentesting", "security", "macos"],
+  "author": "HAX Security Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@electron-toolkit/tsconfig": "^1.0.1",
+    "@types/node": "^20.14.9",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "electron": "^31.0.2",
+    "electron-builder": "^24.13.3",
+    "electron-vite": "^2.3.0",
+    "typescript": "^5.5.3",
+    "vite": "^5.3.3",
+    "concurrently": "^8.2.2"
+  },
+  "dependencies": {
+    "@electron-toolkit/preload": "^3.0.1",
+    "@electron-toolkit/utils": "^3.0.0",
+    "axios": "^1.7.2",
+    "lucide-react": "^0.400.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "socket.io-client": "^4.7.5",
+    "recharts": "^2.12.7"
+  },
+  "build": {
+    "appId": "ai.zencoder.hax",
+    "productName": "HAX",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "resources/icon.icns",
+      "target": ["dmg", "zip"]
+    },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "resources/**"
+    ]
+  }
+}
