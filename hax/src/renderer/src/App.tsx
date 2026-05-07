@@ -7,8 +7,8 @@ import WebPentestPage from './pages/WebPentestPage'
 import NetworkPage from './pages/NetworkPage'
 import ReportsPage from './pages/ReportsPage'
 import ToolsCheckPage from './pages/ToolsCheckPage'
-
-export type Page = 'dashboard' | 'recon' | 'web' | 'network' | 'reports' | 'tools'
+import OperationsPage from './pages/OperationsPage'
+import type { Page } from './features/navigation/config'
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('dashboard')
@@ -21,6 +21,7 @@ export default function App() {
       case 'network': return <NetworkPage />
       case 'reports': return <ReportsPage />
       case 'tools': return <ToolsCheckPage />
+      case 'operations': return <OperationsPage />
       default: return <Dashboard onNavigate={setCurrentPage} />
     }
   }

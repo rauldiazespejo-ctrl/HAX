@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { toolsApi } from '../shared/api'
 
 interface ToolInfo {
   name: string
@@ -19,7 +20,10 @@ const TOOLS: Omit<ToolInfo, 'status' | 'version' | 'path'>[] = [
   { name: 'curl', description: 'HTTP client & data transfer tool', brew: 'curl', critical: false },
   { name: 'openssl', description: 'TLS/SSL toolkit & certificate analysis', brew: 'openssl', critical: false },
   { name: 'python3', description: 'Python runtime for scripting & tools', brew: 'python', critical: false },
-  { name: 'masscan', description: 'High-speed TCP port scanner', brew: 'masscan', critical: false }
+  { name: 'masscan', description: 'High-speed TCP port scanner', brew: 'masscan', critical: false },
+  { name: 'netcat', description: 'TCP/UDP utility for testing sockets', brew: 'netcat', critical: false },
+  { name: 'john', description: 'Password hash cracking utility', brew: 'john', critical: false },
+  { name: 'hashcat', description: 'GPU accelerated password cracker', brew: 'hashcat', critical: false }
 ]
 
 const initTools = (): ToolInfo[] =>
@@ -28,16 +32,17 @@ const initTools = (): ToolInfo[] =>
 export default function ToolsCheckPage() {
   const [tools, setTools] = useState<ToolInfo[]>(initTools)
   const [checking, setChecking] = useState(false)
+  const [updatingTool, setUpdatingTool] = useState<string | null>(null)
+  const [updateStatus, setUpdateStatus] = useState('')
 
   const checkAll = async () => {
     setChecking(true)
     setTools((prev) => prev.map((t) => ({ ...t, status: 'checking' })))
     try {
-      const res = await fetch('http://localhost:3001/api/tools/check')
-      const data = await res.json()
+      const data = await toolsApi.checkAll()
       setTools((prev) =>
         prev.map((t) => {
-          const info = data.tools?.[t.name]
+          const info = data.tools?.find((tool) => tool.name === t.name)
           if (!info) return { ...t, status: 'unknown' }
           return {
             ...t,
@@ -57,9 +62,8 @@ export default function ToolsCheckPage() {
   const checkOne = async (name: string) => {
     setTools((prev) => prev.map((t) => t.name === name ? { ...t, status: 'checking' } : t))
     try {
-      const res = await fetch(`http://localhost:3001/api/tools/check?tool=${name}`)
-      const data = await res.json()
-      const info = data.tools?.[name]
+      const data = await toolsApi.checkOne(name)
+      const info = data.tools?.find((tool) => tool.name === name)
       setTools((prev) =>
         prev.map((t) =>
           t.name === name
@@ -69,6 +73,22 @@ export default function ToolsCheckPage() {
       )
     } catch {
       setTools((prev) => prev.map((t) => t.name === name ? { ...t, status: 'unknown' } : t))
+    }
+  }
+
+  const updateOne = async (name: string) => {
+    setUpdatingTool(name)
+    setUpdateStatus('')
+    try {
+      const dryRun = await toolsApi.updateTool(name, true)
+      setUpdateStatus(`running: ${dryRun.command}`)
+      const result = await toolsApi.updateTool(name, false)
+      setUpdateStatus(`${result.action} completed for ${name}`)
+      await checkOne(name)
+    } catch (err) {
+      setUpdateStatus(`update error: ${(err as Error).message}`)
+    } finally {
+      setUpdatingTool(null)
     }
   }
 
@@ -142,6 +162,12 @@ export default function ToolsCheckPage() {
         </div>
       </div>
 
+      {updateStatus && (
+        <div style={{ marginBottom: 14, color: 'var(--cyan)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+          {updateStatus}
+        </div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
         {tools.map((tool) => (
           <div
@@ -187,22 +213,40 @@ export default function ToolsCheckPage() {
               <span style={{ fontSize: 12, fontWeight: 600, color: statusColor(tool.status), fontFamily: 'var(--font-mono)' }}>
                 {statusLabel(tool.status)}
               </span>
-              <button
-                onClick={() => checkOne(tool.name)}
-                disabled={tool.status === 'checking' || checking}
-                style={{
-                  background: 'transparent',
-                  border: '1px solid var(--border)',
-                  borderRadius: 4,
-                  color: 'var(--text-muted)',
-                  fontSize: 10,
-                  padding: '3px 8px',
-                  cursor: 'pointer',
-                  fontFamily: 'var(--font-mono)'
-                }}
-              >
-                ↻
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  onClick={() => void checkOne(tool.name)}
+                  disabled={tool.status === 'checking' || checking}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid var(--border)',
+                    borderRadius: 4,
+                    color: 'var(--text-muted)',
+                    fontSize: 10,
+                    padding: '3px 8px',
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                >
+                  ↻
+                </button>
+                <button
+                  onClick={() => void updateOne(tool.name)}
+                  disabled={Boolean(updatingTool) || checking}
+                  style={{
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 4,
+                    color: 'var(--text-primary)',
+                    fontSize: 10,
+                    padding: '3px 8px',
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                >
+                  {updatingTool === tool.name ? '...' : tool.status === 'missing' ? 'Install' : 'Update'}
+                </button>
+              </div>
             </div>
 
             {tool.status === 'installed' && tool.version && (

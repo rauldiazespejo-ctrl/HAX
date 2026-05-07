@@ -1,8 +1,33 @@
 const { spawn } = require('child_process');
 
+const ALLOWED_COMMANDS = new Set([
+  'which',
+  'nmap',
+  'nikto',
+  'dig',
+  'whois',
+  'arp',
+  'tcpdump',
+  'curl',
+  'openssl',
+  'python3',
+  'masscan',
+  'netcat',
+  'john',
+  'hashcat',
+  'brew',
+  'networksetup',
+  '/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport'
+]);
+
 function execTool(command, args = [], options = {}) {
+  if (!ALLOWED_COMMANDS.has(command)) {
+    return Promise.resolve({ stdout: '', stderr: `Command not allowed: ${command}`, exitCode: -1 });
+  }
+
   return new Promise((resolve) => {
-    const proc = spawn(command, args, { ...options, shell: false });
+    const safeArgs = Array.isArray(args) ? args.filter((arg) => typeof arg === 'string' && arg.length < 256) : [];
+    const proc = spawn(command, safeArgs, { ...options, shell: false });
     let stdout = '';
     let stderr = '';
 
@@ -47,6 +72,31 @@ function execToolStream(command, args = [], onData, onEnd, onError, options = {}
   return proc;
 }
 
+const VERSION_PROBES = {
+  nmap: [['--version']],
+  nikto: [['-Version'], ['-version']],
+  dig: [['-v']],
+  whois: [['--version'], ['-V']],
+  tcpdump: [['--version'], ['-h']],
+  curl: [['--version'], ['-V']],
+  openssl: [['version']],
+  python3: [['--version'], ['-V']],
+  masscan: [['--version']],
+  netcat: [['-h'], ['--help']],
+  john: [['--version']],
+  hashcat: [['--version']]
+};
+
+function extractVersion(output) {
+  const cleaned = output
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line && !/invalid option|illegal option|unknown option/i.test(line));
+  if (!cleaned) return null;
+  const match = cleaned.match(/[\d]+\.[\d]+[\.\d]*/);
+  return match ? match[0] : cleaned.slice(0, 80);
+}
+
 async function checkTool(toolName) {
   const whichResult = await execTool('which', [toolName]);
   const installed = whichResult.exitCode === 0;
@@ -54,13 +104,16 @@ async function checkTool(toolName) {
 
   let version = null;
   if (installed) {
-    let versionResult = await execTool(toolName, ['--version']);
-    if (versionResult.exitCode !== 0) {
-      versionResult = await execTool(toolName, ['-V']);
+    const probes = VERSION_PROBES[toolName] || [['--version'], ['-V'], ['-v']];
+    for (const args of probes) {
+      const versionResult = await execTool(toolName, args);
+      const versionOutput = (versionResult.stdout + versionResult.stderr).trim();
+      const parsed = extractVersion(versionOutput);
+      if (parsed) {
+        version = parsed;
+        break;
+      }
     }
-    const versionOutput = (versionResult.stdout + versionResult.stderr).trim();
-    const match = versionOutput.match(/[\d]+\.[\d]+[\.\d]*/);
-    version = match ? match[0] : versionOutput.split('\n')[0].slice(0, 50) || null;
   }
 
   return { installed, path, version };

@@ -1,40 +1,35 @@
 import { useState, useEffect } from 'react'
+import { networkApi } from '../shared/api'
+import type { WifiNetwork } from '../shared/api/types'
+import ModuleHeader from '../shared/ui/ModuleHeader'
 
 type NetworkTab = 'discover' | 'wifi' | 'capture' | 'arp'
 
 interface NetworkInterface {
   name: string
-  address: string
+  mac: string | null
   type: string
 }
 
 interface Host {
   ip: string
-  mac: string
-  hostname: string
-  os: string
+  mac: string | null
+  hostname: string | null
+  vendor: string | null
   latency?: string
 }
 
-interface WifiNetwork {
-  ssid: string
-  bssid: string
-  signal: number
-  channel: number
-  encryption: string
-}
-
 interface CaptureStatus {
-  packets: number
-  bytes: number
-  duration: number
+  packetCount: number
+  raw: string
   summary: string
 }
 
 interface ArpEntry {
   ip: string
-  mac: string
-  vendor?: string
+  mac: string | null
+  interface?: string | null
+  type: string
 }
 
 const tabStyle = (active: boolean): React.CSSProperties => ({
@@ -108,8 +103,7 @@ export default function NetworkPage() {
   const [arpError, setArpError] = useState('')
 
   useEffect(() => {
-    fetch('http://localhost:3001/api/network/interfaces')
-      .then((r) => r.json())
+    networkApi.interfaces()
       .then((d) => {
         setInterfaces(d.interfaces || [])
         if (d.interfaces?.length > 0) setSelectedInterface(d.interfaces[0].name)
@@ -122,13 +116,7 @@ export default function NetworkPage() {
     setDiscoverError('')
     setHosts([])
     try {
-      const res = await fetch('http://localhost:3001/api/network/discover', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cidr, iface: selectedInterface })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
+      const data = await networkApi.discover({ range: cidr, interface: selectedInterface || undefined })
       setHosts(data.hosts || [])
     } catch (e: unknown) {
       setDiscoverError((e as Error).message)
@@ -142,13 +130,7 @@ export default function NetworkPage() {
     setWifiError('')
     setWifiNetworks([])
     try {
-      const res = await fetch('http://localhost:3001/api/network/wifi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ iface: selectedInterface })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
+      const data = await networkApi.wifi()
       setWifiNetworks(data.networks || [])
     } catch (e: unknown) {
       setWifiError((e as Error).message)
@@ -162,13 +144,11 @@ export default function NetworkPage() {
     setCaptureError('')
     setCaptureStatus(null)
     try {
-      const res = await fetch('http://localhost:3001/api/network/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ iface: selectedInterface, filter: captureFilter, duration: captureDuration })
+      const data = await networkApi.capture({
+        interface: selectedInterface,
+        filter: captureFilter,
+        duration: captureDuration
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
       setCaptureStatus(data)
     } catch (e: unknown) {
       setCaptureError((e as Error).message)
@@ -182,14 +162,8 @@ export default function NetworkPage() {
     setArpError('')
     setArpEntries([])
     try {
-      const res = await fetch('http://localhost:3001/api/network/arp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ range: arpRange, iface: selectedInterface })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
-      setArpEntries(data.entries || [])
+      const data = await networkApi.arp({ range: arpRange })
+      setArpEntries(data.hosts || [])
     } catch (e: unknown) {
       setArpError((e as Error).message)
     } finally {
@@ -216,21 +190,14 @@ export default function NetworkPage() {
 
   return (
     <div style={{ padding: '24px 28px', overflowY: 'auto', height: '100%' }}>
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', letterSpacing: '0.2em', marginBottom: 6 }}>
-          &gt; MODULE — NETWORK ANALYSIS
-        </div>
-        <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>
-          Network <span style={{ color: 'var(--purple)' }}>Analysis</span>
-        </h1>
-      </div>
+      <ModuleHeader moduleTag="> MODULE — NETWORK ANALYSIS" title="Network Analysis" accent="var(--purple)" />
 
       <div style={{ ...cardStyle, marginBottom: 20 }}>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>NETWORK INTERFACE</div>
         <select style={{ ...inputStyle, width: 220 }} value={selectedInterface} onChange={(e) => setSelectedInterface(e.target.value)}>
           {interfaces.length === 0 && <option value="">Loading...</option>}
           {interfaces.map((i) => (
-            <option key={i.name} value={i.name}>{i.name} — {i.address}</option>
+            <option key={i.name} value={i.name}>{i.name} — {i.mac || 'n/a'}</option>
           ))}
         </select>
       </div>
@@ -264,7 +231,7 @@ export default function NetworkPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
-                    {['IP Address', 'MAC Address', 'Hostname', 'OS Guess', 'Latency'].map((h) => (
+                    {['IP Address', 'MAC Address', 'Hostname', 'Vendor', 'Latency'].map((h) => (
                       <th key={h} style={thStyle}>{h}</th>
                     ))}
                   </tr>
@@ -275,7 +242,7 @@ export default function NetworkPage() {
                       <td style={{ ...tdStyle, color: 'var(--accent)' }}>{h.ip}</td>
                       <td style={{ ...tdStyle, color: 'var(--cyan)' }}>{h.mac}</td>
                       <td style={{ ...tdStyle, color: 'var(--text-primary)' }}>{h.hostname || '—'}</td>
-                      <td style={{ ...tdStyle, color: 'var(--text-secondary)' }}>{h.os || 'Unknown'}</td>
+                      <td style={{ ...tdStyle, color: 'var(--text-secondary)' }}>{h.vendor || 'Unknown'}</td>
                       <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{h.latency || '—'}</td>
                     </tr>
                   ))}
@@ -304,21 +271,21 @@ export default function NetworkPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {wifiNetworks.sort((a, b) => b.signal - a.signal).map((n, i) => (
+                  {wifiNetworks.sort((a, b) => b.rssi - a.rssi).map((n, i) => (
                     <tr key={i}>
                       <td style={{ ...tdStyle, color: 'var(--text-primary)', fontWeight: 600 }}>{n.ssid || '<hidden>'}</td>
                       <td style={{ ...tdStyle, color: 'var(--cyan)' }}>{n.bssid}</td>
-                      <td style={{ ...tdStyle, color: signalColor(n.signal) }}>{n.signal} dBm</td>
+                      <td style={{ ...tdStyle, color: signalColor(n.rssi) }}>{n.rssi} dBm</td>
                       <td style={{ ...tdStyle, color: 'var(--text-secondary)' }}>{n.channel}</td>
                       <td style={{ ...tdStyle }}>
                         <span style={{
                           padding: '2px 8px',
                           borderRadius: 4,
                           background: 'var(--bg-secondary)',
-                          border: `1px solid ${encryptionColor(n.encryption)}`,
-                          color: encryptionColor(n.encryption),
+                          border: `1px solid ${encryptionColor(n.security)}`,
+                          color: encryptionColor(n.security),
                           fontSize: 11
-                        }}>{n.encryption}</span>
+                        }}>{n.security}</span>
                       </td>
                     </tr>
                   ))}
@@ -368,9 +335,9 @@ export default function NetworkPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
                 {[
-                  { label: 'Packets', value: String(captureStatus.packets), color: 'var(--purple)' },
-                  { label: 'Bytes', value: String(captureStatus.bytes), color: 'var(--cyan)' },
-                  { label: 'Duration', value: `${captureStatus.duration}s`, color: 'var(--text-primary)' }
+                  { label: 'Packets', value: String(captureStatus.packetCount), color: 'var(--purple)' },
+                  { label: 'Summary', value: captureStatus.summary ? 'Available' : 'n/a', color: 'var(--cyan)' },
+                  { label: 'Duration', value: `${captureDuration}s`, color: 'var(--text-primary)' }
                 ].map((item) => (
                   <div key={item.label} style={{ background: 'var(--bg-primary)', border: '1px solid var(--border)', borderRadius: 6, padding: '12px 14px' }}>
                     <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', letterSpacing: '0.1em', marginBottom: 4 }}>{item.label}</div>
@@ -379,7 +346,7 @@ export default function NetworkPage() {
                 ))}
               </div>
               <pre style={{ background: 'var(--bg-primary)', border: '1px solid var(--border)', borderRadius: 6, padding: '12px 14px', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', maxHeight: 240, overflowY: 'auto' }}>
-                {captureStatus.summary}
+                {captureStatus.raw}
               </pre>
             </div>
           )}
@@ -404,7 +371,7 @@ export default function NetworkPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
-                    {['IP Address', 'MAC Address', 'Vendor'].map((h) => (
+                    {['IP Address', 'MAC Address', 'Interface'].map((h) => (
                       <th key={h} style={thStyle}>{h}</th>
                     ))}
                   </tr>
@@ -414,7 +381,7 @@ export default function NetworkPage() {
                     <tr key={i}>
                       <td style={{ ...tdStyle, color: 'var(--accent)' }}>{e.ip}</td>
                       <td style={{ ...tdStyle, color: 'var(--cyan)' }}>{e.mac}</td>
-                      <td style={{ ...tdStyle, color: 'var(--text-secondary)' }}>{e.vendor || 'Unknown'}</td>
+                      <td style={{ ...tdStyle, color: 'var(--text-secondary)' }}>{e.interface || e.type}</td>
                     </tr>
                   ))}
                 </tbody>

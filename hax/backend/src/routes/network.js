@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { execTool, isRoot } = require('../services/executor');
 
+function isSafeRange(range) {
+  return typeof range === 'string' && /^[a-zA-Z0-9\.\-\/:]+$/.test(range);
+}
+
 router.get('/interfaces', async (req, res) => {
   try {
     const result = await execTool('networksetup', ['-listallhardwareports']);
@@ -33,6 +37,7 @@ router.post('/discover', async (req, res) => {
   try {
     const { range, interface: iface } = req.body;
     if (!range) return res.status(400).json({ error: 'Range is required', details: 'Provide a network range like 192.168.1.0/24' });
+    if (!isSafeRange(range)) return res.status(400).json({ error: 'Invalid range format', details: 'Use safe CIDR or hostname values' });
 
     const nmapCheck = await execTool('which', ['nmap']);
     if (nmapCheck.exitCode !== 0) {
@@ -133,9 +138,14 @@ router.post('/capture', async (req, res) => {
     }
 
     const args = ['-i', iface, '-c', '1000', '-nn'];
-    if (filter) args.push(filter);
+    if (filter) {
+      if (!/^[a-zA-Z0-9\s\.\-:()/]+$/.test(filter)) {
+        return res.status(400).json({ error: 'Invalid filter', details: 'Filter includes unsupported characters' });
+      }
+      args.push(filter);
+    }
 
-    const timeout = (duration || 10) * 1000;
+    const timeout = Math.min(Math.max(duration || 10, 5), 60) * 1000;
 
     const result = await Promise.race([
       execTool('tcpdump', args),

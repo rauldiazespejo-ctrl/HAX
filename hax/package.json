@@ -2,14 +2,18 @@
   "name": "hax-ethical-hacking-suite",
   "version": "1.0.0",
   "description": "HAX — World-class Ethical Hacking Suite for macOS",
-  "main": "dist-electron/main.js",
+  "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "package": "npm run build && electron-builder",
     "backend:dev": "cd backend && node server.js",
-    "start": "concurrently \"npm run backend:dev\" \"npm run dev\""
+    "start": "concurrently \"npm run backend:dev\" \"npm run dev\"",
+    "dev:desktop": "node scripts/dev-desktop.js",
+    "lint": "eslint \"src/**/*.{ts,tsx}\"",
+    "test:backend-smoke": "cd backend && node --test tests/smoke.test.js",
+    "test:packaged-smoke": "node scripts/post-package-smoke.js"
   },
   "keywords": ["hacking", "ethical", "pentesting", "security", "macos"],
   "author": "HAX Security Team",
@@ -20,9 +24,13 @@
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "eslint": "^9.26.0",
+    "@typescript-eslint/parser": "^8.32.0",
+    "@typescript-eslint/eslint-plugin": "^8.32.0",
     "electron": "^31.0.2",
     "electron-builder": "^24.13.3",
     "electron-vite": "^2.3.0",
+    "wait-on": "^8.0.1",
     "typescript": "^5.5.3",
     "vite": "^5.3.3",
     "concurrently": "^8.2.2"
@@ -48,9 +56,15 @@
     "directories": {
       "output": "release"
     },
+    "extraResources": [
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": ["**/*"]
+      }
+    ],
     "files": [
-      "dist/**",
-      "dist-electron/**",
+      "out/**",
       "resources/**"
     ]
   }

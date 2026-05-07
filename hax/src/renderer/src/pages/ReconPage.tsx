@@ -1,18 +1,9 @@
-import { useState, useRef } from 'react'
+import { useState } from 'react'
+import { reconApi } from '../shared/api'
+import type { DnsRecord, PortResult, SubdomainResult } from '../shared/api/types'
+import ModuleHeader from '../shared/ui/ModuleHeader'
 
 type ReconTab = 'portscan' | 'dns' | 'whois' | 'subdomains'
-
-interface DnsRecord {
-  type: string
-  value: string
-  ttl?: number
-}
-
-interface SubdomainResult {
-  subdomain: string
-  ip: string
-  status: number | null
-}
 
 const tabStyle = (active: boolean): React.CSSProperties => ({
   padding: '7px 16px',
@@ -50,11 +41,10 @@ export default function ReconPage() {
   const [activeTab, setActiveTab] = useState<ReconTab>('portscan')
 
   const [portRange, setPortRange] = useState('1-1000')
-  const [scanType, setScanType] = useState('TCP')
-  const [portOutput, setPortOutput] = useState('')
+  const [scanType, setScanType] = useState('tcp')
+  const [portResult, setPortResult] = useState<PortResult | null>(null)
   const [portLoading, setPortLoading] = useState(false)
   const [portError, setPortError] = useState('')
-  const portOutputRef = useRef<HTMLDivElement>(null)
 
   const [dnsType, setDnsType] = useState('ALL')
   const [dnsResults, setDnsResults] = useState<DnsRecord[]>([])
@@ -70,34 +60,18 @@ export default function ReconPage() {
   const [subLoading, setSubLoading] = useState(false)
   const [subError, setSubError] = useState('')
 
-  const appendPortOutput = (text: string) => {
-    setPortOutput((prev) => prev + text)
-    setTimeout(() => {
-      if (portOutputRef.current) {
-        portOutputRef.current.scrollTop = portOutputRef.current.scrollHeight
-      }
-    }, 0)
-  }
-
   const runPortScan = async () => {
     if (!target.trim()) return
     setPortLoading(true)
     setPortError('')
-    setPortOutput('')
+    setPortResult(null)
     try {
-      const res = await fetch('http://localhost:3001/api/recon/portscan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: target.trim(), portRange, scanType })
+      const data = await reconApi.portscan({
+        target: target.trim(),
+        portRange,
+        scanType
       })
-      if (!res.body) throw new Error('No response body')
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        appendPortOutput(decoder.decode(value))
-      }
+      setPortResult(data)
     } catch (e: unknown) {
       setPortError((e as Error).message)
     } finally {
@@ -111,13 +85,7 @@ export default function ReconPage() {
     setDnsError('')
     setDnsResults([])
     try {
-      const res = await fetch('http://localhost:3001/api/recon/dns', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: target.trim(), type: dnsType })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
+      const data = await reconApi.dns({ target: target.trim(), recordType: dnsType })
       setDnsResults(data.records || [])
     } catch (e: unknown) {
       setDnsError((e as Error).message)
@@ -132,14 +100,8 @@ export default function ReconPage() {
     setWhoisError('')
     setWhoisOutput('')
     try {
-      const res = await fetch('http://localhost:3001/api/recon/whois', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: target.trim() })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
-      setWhoisOutput(data.output || '')
+      const data = await reconApi.whois({ target: target.trim() })
+      setWhoisOutput(data.raw || '')
     } catch (e: unknown) {
       setWhoisError((e as Error).message)
     } finally {
@@ -153,14 +115,11 @@ export default function ReconPage() {
     setSubError('')
     setSubdomains([])
     try {
-      const res = await fetch('http://localhost:3001/api/recon/subdomains', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: target.trim(), wordlist })
+      const data = await reconApi.subdomains({
+        target: target.trim(),
+        wordlistSize: wordlist
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Request failed')
-      setSubdomains(data.results || [])
+      setSubdomains(data.found || [])
     } catch (e: unknown) {
       setSubError((e as Error).message)
     } finally {
@@ -174,14 +133,7 @@ export default function ReconPage() {
 
   return (
     <div style={{ padding: '24px 28px', overflowY: 'auto', height: '100%' }}>
-      <div style={{ marginBottom: 24 }}>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', letterSpacing: '0.2em', marginBottom: 6 }}>
-          &gt; MODULE — RECON &amp; OSINT
-        </div>
-        <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>
-          Recon <span style={{ color: 'var(--accent)' }}>&amp; OSINT</span>
-        </h1>
-      </div>
+      <ModuleHeader moduleTag="> MODULE — RECON & OSINT" title="Recon & OSINT" accent="var(--accent)" />
 
       <div style={{ ...cardStyle, marginBottom: 20 }}>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>TARGET</div>
@@ -190,7 +142,7 @@ export default function ReconPage() {
           placeholder="domain.com or 192.168.1.1"
           value={target}
           onChange={(e) => setTarget(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && activeTab === 'portscan' && runPortScan()}
+          onKeyDown={(e) => e.key === 'Enter' && activeTab === 'portscan' && void runPortScan()}
         />
       </div>
 
@@ -212,15 +164,15 @@ export default function ReconPage() {
             <div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>SCAN TYPE</div>
               <select style={{ ...inputStyle }} value={scanType} onChange={(e) => setScanType(e.target.value)}>
-                <option>TCP</option>
-                <option>SYN</option>
-                <option>UDP</option>
+                <option value="tcp">TCP Connect</option>
+                <option value="syn">SYN</option>
+                <option value="udp">UDP</option>
               </select>
             </div>
             <div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>SHORTCUTS</div>
               <div style={{ display: 'flex', gap: 6 }}>
-                {[['Top 100', '1-100'], ['Top 1000', '1-1000'], ['All', '1-65535']].map(([label, val]) => (
+                {[['Top 100', 'top100'], ['Top 1000', '1-1000'], ['All', 'all']].map(([label, val]) => (
                   <button key={val} onClick={() => setPortRange(val)} style={{
                     background: portRange === val ? 'var(--accent-glow)' : 'var(--bg-secondary)',
                     border: '1px solid ' + (portRange === val ? 'var(--accent)' : 'var(--border)'),
@@ -244,31 +196,40 @@ export default function ReconPage() {
             {portLoading ? '● Scanning...' : '▶ Start Scan'}
           </button>
           {portError && <div style={{ color: 'var(--red)', fontSize: 12, fontFamily: 'var(--font-mono)', marginBottom: 10 }}>Error: {portError}</div>}
-          {portOutput && (
+          {portResult && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>OUTPUT</span>
-                <button className="btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => copyToClipboard(portOutput)}>Copy</button>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  {portResult.ports.length} OPEN PORTS · {portResult.timing || 'n/a'}
+                </span>
+                <button
+                  className="btn-ghost"
+                  style={{ fontSize: 11, padding: '4px 10px' }}
+                  onClick={() => copyToClipboard(JSON.stringify(portResult, null, 2))}
+                >
+                  Copy JSON
+                </button>
               </div>
-              <div
-                ref={portOutputRef}
-                style={{
-                  background: 'var(--bg-primary)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 6,
-                  padding: '12px 14px',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 12,
-                  color: 'var(--accent)',
-                  whiteSpace: 'pre-wrap',
-                  maxHeight: 320,
-                  overflowY: 'auto',
-                  lineHeight: 1.6
-                }}
-              >
-                {portOutput}
-                {portLoading && <span className="blink">█</span>}
-              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['Port', 'Proto', 'State', 'Service', 'Version'].map((h) => (
+                      <th key={h} style={thStyle}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {portResult.ports.map((port) => (
+                    <tr key={`${port.port}-${port.protocol}`}>
+                      <td style={{ ...tdStyle, color: 'var(--accent)' }}>{port.port}</td>
+                      <td style={{ ...tdStyle }}>{port.protocol}</td>
+                      <td style={{ ...tdStyle, color: port.state === 'open' ? 'var(--accent)' : 'var(--yellow)' }}>{port.state}</td>
+                      <td style={{ ...tdStyle }}>{port.service || 'unknown'}</td>
+                      <td style={{ ...tdStyle }}>{port.version || 'n/a'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -386,12 +347,12 @@ export default function ReconPage() {
                   }}>
                     <span style={{ color: 'var(--accent)', flex: 1 }}>{s.subdomain}</span>
                     <span style={{ color: 'var(--text-muted)' }}>{s.ip}</span>
-                    {s.status && (
+                    {s.statusCode && (
                       <span style={{
-                        color: s.status < 300 ? 'var(--accent)' : s.status < 400 ? 'var(--yellow)' : 'var(--red)',
+                        color: s.statusCode < 300 ? 'var(--accent)' : s.statusCode < 400 ? 'var(--yellow)' : 'var(--red)',
                         minWidth: 32,
                         textAlign: 'right'
-                      }}>{s.status}</span>
+                      }}>{s.statusCode}</span>
                     )}
                   </div>
                 ))}

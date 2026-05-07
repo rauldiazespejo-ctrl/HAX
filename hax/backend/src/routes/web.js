@@ -3,7 +3,71 @@ const router = express.Router();
 const axios = require('axios');
 const cheerio = require('cheerio');
 const tls = require('tls');
-const https = require('https');
+const dns = require('dns').promises;
+const net = require('net');
+
+const BLOCKED_HOST_PATTERNS = [/^localhost$/i, /^::1$/i];
+const BLOCKED_IPV4_RANGES = [
+  ['127.0.0.0', '127.255.255.255'],
+  ['10.0.0.0', '10.255.255.255'],
+  ['172.16.0.0', '172.31.255.255'],
+  ['192.168.0.0', '192.168.255.255'],
+  ['169.254.0.0', '169.254.255.255'],
+  ['100.64.0.0', '100.127.255.255']
+];
+
+function ipToLong(ip) {
+  return ip
+    .split('.')
+    .map((value) => Number.parseInt(value, 10))
+    .reduce((acc, octet) => (acc << 8) + octet, 0) >>> 0;
+}
+
+function isPrivateIp(ip) {
+  const ipVersion = net.isIP(ip);
+  if (ipVersion === 4) {
+    const longIp = ipToLong(ip);
+    return BLOCKED_IPV4_RANGES.some(([start, end]) => {
+      const startLong = ipToLong(start);
+      const endLong = ipToLong(end);
+      return longIp >= startLong && longIp <= endLong;
+    });
+  }
+
+  if (ipVersion === 6) {
+    const normalized = ip.toLowerCase();
+    return normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe80');
+  }
+
+  return false;
+}
+
+async function isAllowedHostname(hostname) {
+  if (!hostname) return false;
+  if (BLOCKED_HOST_PATTERNS.some((pattern) => pattern.test(hostname))) return false;
+
+  if (net.isIP(hostname)) {
+    return !isPrivateIp(hostname);
+  }
+
+  try {
+    const addresses = await dns.lookup(hostname, { all: true });
+    if (!addresses.length) return false;
+    return addresses.every((address) => !isPrivateIp(address.address));
+  } catch {
+    return false;
+  }
+}
+
+async function isAllowedTarget(urlString) {
+  try {
+    const parsed = new URL(urlString);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+    return isAllowedHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 const DIRBUST_WORDLIST = [
   'index', 'admin', 'login', 'api', 'wp-admin', '.env', 'config', 'backup',
@@ -66,6 +130,7 @@ router.post('/analyze', async (req, res) => {
   try {
     const { url } = req.body;
     if (!url) return res.status(400).json({ error: 'URL is required', details: 'Provide a valid URL' });
+    if (!(await isAllowedTarget(url))) return res.status(400).json({ error: 'Target not allowed', details: 'Use a valid public HTTP/HTTPS target' });
 
     const startTime = Date.now();
     const response = await axios.get(url, {
@@ -124,13 +189,15 @@ router.post('/dirbust', async (req, res) => {
   try {
     const { url, wordlistSize, extensions, concurrency } = req.body;
     if (!url) return res.status(400).json({ error: 'URL is required', details: 'Provide a valid URL' });
+    if (!(await isAllowedTarget(url))) return res.status(400).json({ error: 'Target not allowed', details: 'Use a valid public HTTP/HTTPS target' });
 
     const baseUrl = url.replace(/\/$/, '');
-    const exts = extensions && extensions.length ? extensions : [''];
-    const limit = concurrency || 10;
+    const exts = Array.isArray(extensions) && extensions.length ? extensions : [''];
+    const limit = Math.min(Math.max(concurrency || 10, 1), 25);
+    const selectedWordlist = wordlistSize === 'large' ? DIRBUST_WORDLIST : wordlistSize === 'medium' ? DIRBUST_WORDLIST.slice(0, 160) : DIRBUST_WORDLIST.slice(0, 80);
 
     const paths = [];
-    DIRBUST_WORDLIST.forEach(word => {
+    selectedWordlist.forEach(word => {
       exts.forEach(ext => {
         paths.push(ext ? `${word}.${ext}` : word);
       });
@@ -174,6 +241,7 @@ router.post('/sqli', async (req, res) => {
   try {
     const { url, params } = req.body;
     if (!url) return res.status(400).json({ error: 'URL is required', details: 'Provide a valid URL' });
+    if (!(await isAllowedTarget(url))) return res.status(400).json({ error: 'Target not allowed', details: 'Use a valid public HTTP/HTTPS target' });
 
     const payloads = ["'", "''", "1 OR 1=1", "1' OR '1'='1", "1; DROP TABLE test--", "1 UNION SELECT null--", "admin'--"];
     const errorPatterns = [
@@ -225,6 +293,7 @@ router.post('/xss', async (req, res) => {
   try {
     const { url, params } = req.body;
     if (!url) return res.status(400).json({ error: 'URL is required', details: 'Provide a valid URL' });
+    if (!(await isAllowedTarget(url))) return res.status(400).json({ error: 'Target not allowed', details: 'Use a valid public HTTP/HTTPS target' });
 
     const payloads = [
       '<script>alert(1)</script>',
@@ -266,6 +335,9 @@ router.post('/ssl', async (req, res) => {
   try {
     const { hostname } = req.body;
     if (!hostname) return res.status(400).json({ error: 'Hostname is required', details: 'Provide a domain name' });
+    if (!(await isAllowedHostname(hostname))) {
+      return res.status(400).json({ error: 'Target not allowed', details: 'Private or loopback hostnames are blocked' });
+    }
 
     const result = await new Promise((resolve, reject) => {
       const socket = tls.connect(443, hostname, { servername: hostname, rejectUnauthorized: false }, () => {
@@ -322,6 +394,7 @@ router.post('/spider', async (req, res) => {
   try {
     const { url, depth } = req.body;
     if (!url) return res.status(400).json({ error: 'URL is required', details: 'Provide a valid URL' });
+    if (!(await isAllowedTarget(url))) return res.status(400).json({ error: 'Target not allowed', details: 'Use a valid public HTTP/HTTPS target' });
 
     const maxDepth = Math.min(depth || 2, 3);
     const visited = new Set();

@@ -1,20 +1,4 @@
-import { type Page } from '../../App'
-
-interface NavItem {
-  id: Page
-  label: string
-  icon: string
-  category?: string
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: '⬡', category: 'MAIN' },
-  { id: 'recon', label: 'Recon & OSINT', icon: '◎', category: 'MODULES' },
-  { id: 'web', label: 'Web Pentest', icon: '◈', category: '' },
-  { id: 'network', label: 'Network', icon: '◬', category: '' },
-  { id: 'reports', label: 'Reports', icon: '◧', category: 'OUTPUT' },
-  { id: 'tools', label: 'Tools Check', icon: '◉', category: '' }
-]
+import { type Page, NAV_ITEMS } from '../../features/navigation/config'
 
 interface SidebarProps {
   currentPage: Page

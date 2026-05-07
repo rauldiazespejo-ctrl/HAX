@@ -1,0 +1,35 @@
+name: quality
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - name: Install root deps
+        run: npm ci
+      - name: Install backend deps
+        run: npm ci
+        working-directory: backend
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Start backend
+        run: npm start &
+        working-directory: backend
+      - name: Wait for backend
+        run: npx wait-on http://127.0.0.1:3001/health
+      - name: Backend smoke test
+        run: npm run test
+        working-directory: backend
